@@ -21,6 +21,12 @@
     { name: 'الرياض', lat: 24.7136, lon: 46.6753 }
   ];
 
+  var NOTIF = {
+    server: 'https://ntfy.sh',
+    topic: 'zilal-adhkar-9x4kq7m2',
+    key: 'BEMjM0sNxh41x0a6Lz3YaqkJ7AUhZefxsOQgw-at69i0fM1CybVBcj7-QQXf4N_tPCgFnOXdRbQ5jrSrr9Yg9Lc'
+  };
+
   var PRAYERS = [
     ['fajr', 'الفجر'], ['sunrise', 'الشروق'], ['dhuhr', 'الظهر'],
     ['asr', 'العصر'], ['maghrib', 'المغرب'], ['isha', 'العشاء']
@@ -219,6 +225,10 @@
       '<div class="loc-row"><span class="loc"><svg><use href="#i-pin"/></svg>' + esc(S.city) + '</span>' +
         '<button type="button" id="openSheet">تغيير الموقع</button></div>' +
 
+      '<div class="loc-row"><span class="loc"><svg><use href="#i-bell"/></svg>' +
+        '<span>تنبيه بذكر كل ٥ دقايق<br><small style="color:var(--muted);font-size:.76rem">من الفجر للعشاء، وبيشتغل والتطبيق مقفول</small></span></span>' +
+        '<button type="button" id="notifBtn">' + (S.notif ? 'وقّف' : 'شغّل') + '</button></div>' +
+
       '<div class="section-label"><h2>بعد كل صلاة</h2><span>الأذكار اللي بعد السلام</span></div>' +
       '<div>' + secCard('prayer') + '</div>' +
 
@@ -414,6 +424,9 @@
       $('#geoBtn').addEventListener('click', useGeo);
     }
 
+    var nb = $('#notifBtn');
+    if (nb) nb.addEventListener('click', function () { if (S.notif) disableNotifications(); else enableNotifications(); });
+
     var q = $('#q');
     if (q) {
       q.addEventListener('input', function () { runSearch(q.value); });
@@ -521,6 +534,103 @@
     }
   }
 
+
+  /* ---------------- push notifications (ntfy web push) ---------------- */
+  function b64ToU8(s) {
+    var pad = '='.repeat((4 - (s.length % 4)) % 4);
+    var b = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    var u = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    return u;
+  }
+
+  function pushSupported() {
+    return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  }
+
+  function registerPush() {
+    if (!pushSupported()) return Promise.reject(new Error('unsupported'));
+    return navigator.serviceWorker.ready.then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (sub) {
+        if (sub) return sub;
+        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(NOTIF.key) });
+      });
+    }).then(function (sub) {
+      var j = sub.toJSON();
+      return fetch(NOTIF.server + '/v1/webpush', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: sub.endpoint, auth: j.keys.auth, p256dh: j.keys.p256dh, topics: [NOTIF.topic] })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('subscribe ' + r.status);
+        return sub;
+      });
+    });
+  }
+
+  function unregisterPush() {
+    if (!pushSupported()) return Promise.resolve();
+    return navigator.serviceWorker.ready.then(function (reg) {
+      return reg.pushManager.getSubscription();
+    }).then(function (sub) {
+      if (!sub) return null;
+      var j = sub.toJSON();
+      return fetch(NOTIF.server + '/v1/webpush', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: sub.endpoint, auth: j.keys.auth })
+      }).catch(function () {}).then(function () { return sub.unsubscribe(); });
+    });
+  }
+
+  function setNotifBtn(label) {
+    var b = $('#notifBtn');
+    if (b) b.textContent = label;
+  }
+
+  function enableNotifications() {
+    if (!pushSupported()) { toast('المتصفح ده مش بيدعم التنبيهات'); return; }
+    setNotifBtn('بشغّل…');
+    var perm = (Notification.permission === 'granted')
+      ? Promise.resolve('granted') : Notification.requestPermission();
+    perm.then(function (p) {
+      if (p !== 'granted') { setNotifBtn('شغّل'); toast('لازم تسمح بالتنبيهات من المتصفح'); throw new Error('denied'); }
+      return registerPush();
+    }).then(function () {
+      S.notif = 1; save(); setNotifBtn('وقّف');
+      toast('التنبيهات شغالة');
+    }).catch(function (e) {
+      if (e && e.message === 'denied') return;
+      setNotifBtn('شغّل');
+      toast('مقدرتش أشغّل التنبيهات، جرب تاني');
+    });
+  }
+
+  function disableNotifications() {
+    setNotifBtn('بوقف…');
+    unregisterPush().then(function () {
+      S.notif = 0; save(); setNotifBtn('شغّل');
+      toast('التنبيهات وقفت');
+    }).catch(function () {
+      S.notif = 0; save(); setNotifBtn('شغّل');
+    });
+  }
+
+  function syncNotifications() {
+    if (!S.notif) return;
+    if (!pushSupported() || Notification.permission !== 'granted') return;
+    registerPush().catch(function () {});
+  }
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      if (e.data && e.data.type === 'push-test') {
+        console.log('PUSH_RECEIVED', e.data.body);
+        toast('وصل تنبيه: ' + e.data.body);
+      }
+    });
+  }
+
   /* ---------------- countdown tick ---------------- */
   setInterval(function () {
     var cd = $('#cd');
@@ -574,6 +684,7 @@
   /* ---------------- boot ---------------- */
   window.addEventListener('hashchange', render);
   render();
+  syncNotifications();
   hostSpace();
   setTimeout(hostSpace, 1200);
   setTimeout(hostSpace, 3000);
