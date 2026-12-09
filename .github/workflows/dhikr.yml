@@ -1,0 +1,42 @@
+name: dhikr-reminders
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dhikr
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Publish one dhikr (only between Fajr and Isha in Cairo)
+        run: node scripts/remind.js
+        env:
+          NTFY_TOPIC: zilal-adhkar-9x4kq7m2
+
+      - name: Monthly keepalive
+        if: github.event_name == 'schedule'
+        run: |
+          if [ "$(date -u +%d)" = "01" ] && [ "$(date -u +%H)" -lt 8 ]; then
+            mkdir -p .github
+            date -u > .github/last-alive
+            git config user.name "zilal-bot"
+            git config user.email "zilal-bot@users.noreply.github.com"
+            git add .github/last-alive
+            git commit -m "keepalive" || true
+            git push || true
+          fi
