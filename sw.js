@@ -63,36 +63,50 @@ self.addEventListener('fetch', (e) => {
 
 /* ---------- push reminders ---------- */
 
-function payloadOf(event) {
-  let out = {};
-  if (!event.data) return out;
-  try { out = event.data.json(); }
-  catch (err) {
-    try { out = { message: event.data.text() }; } catch (e) { out = {}; }
+function textOf(v) {
+  if (v == null) return '';
+  if (typeof v === 'string') return v.trim();
+  if (typeof v === 'number') return String(v);
+  if (typeof v === 'object') {
+    for (const k of ['message', 'body', 'text', 'content']) {
+      const t = textOf(v[k]);
+      if (t) return t;
+    }
   }
-  return out || {};
+  return '';
+}
+
+function payloadOf(event) {
+  if (!event.data) return {};
+  let txt = '';
+  try { txt = event.data.text(); } catch (e) { return {}; }
+  try {
+    const j = JSON.parse(txt);
+    if (j && typeof j === 'object') return j;
+  } catch (e) {}
+  return { message: txt };
 }
 
 self.addEventListener('push', (event) => {
   const data = payloadOf(event);
-  const body = String(data.message || data.body || '').trim();
-  if (!body) return;
-  const title = 'ظلال — ذكر';
+  const body = textOf(data.message) || textOf(data.body) || '';
+  const raw = (() => { try { return event.data ? event.data.text().slice(0, 600) : ''; } catch (e) { return ''; } })();
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body: body,
-      icon: 'icons/icon-192.png',
-      badge: 'icons/icon-192.png',
-      dir: 'rtl',
-      lang: 'ar',
-      tag: 'zilal-dhikr',
-      renotify: true,
-      vibrate: [90, 60, 90],
-      data: { url: self.registration.scope }
-    }).then(() =>
+    Promise.all([
+      body ? self.registration.showNotification('ظلال — ذكر', {
+        body: body,
+        icon: 'icons/icon-192.png',
+        badge: 'icons/icon-192.png',
+        dir: 'rtl',
+        lang: 'ar',
+        tag: 'zilal-dhikr',
+        renotify: true,
+        vibrate: [90, 60, 90],
+        data: { url: self.registration.scope }
+      }) : Promise.resolve(),
       self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-        .then((cs) => cs.forEach((c) => c.postMessage({ type: 'push-test', body: body })))
-    ).catch(() => {})
+        .then((cs) => cs.forEach((c) => c.postMessage({ type: 'push-raw', raw: raw, body: body })))
+    ]).catch(() => {})
   );
 });
 
