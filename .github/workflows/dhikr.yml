@@ -1,8 +1,7 @@
 name: dhikr-reminders
 
 on:
-  schedule:
-    - cron: '*/5 * * * *'
+  # scheduled cron disabled: the Apps Script trigger on the Zilal Academy Google account is the active scheduler
   workflow_dispatch:
 
 permissions:
