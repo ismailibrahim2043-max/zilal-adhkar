@@ -1,4 +1,4 @@
-const CACHE = 'zilal-adhkar-v1';
+const CACHE = 'zilal-adhkar-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -59,4 +59,56 @@ self.addEventListener('fetch', (e) => {
       });
     })
   );
+});
+
+/* ---------- push reminders ---------- */
+
+function payloadOf(event) {
+  let out = {};
+  if (!event.data) return out;
+  try { out = event.data.json(); }
+  catch (err) {
+    try { out = { message: event.data.text() }; } catch (e) { out = {}; }
+  }
+  return out || {};
+}
+
+self.addEventListener('push', (event) => {
+  const data = payloadOf(event);
+  const body = String(data.message || data.body || '').trim();
+  if (!body) return;
+  const title = 'ظلال — ذكر';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: body,
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon-192.png',
+      dir: 'rtl',
+      lang: 'ar',
+      tag: 'zilal-dhikr',
+      renotify: true,
+      vibrate: [90, 60, 90],
+      data: { url: self.registration.scope }
+    }).then(() =>
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+        .then((cs) => cs.forEach((c) => c.postMessage({ type: 'push-test', body: body })))
+    ).catch(() => {})
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || self.registration.scope;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.indexOf(self.registration.scope) === 0) return c.focus();
+      }
+      return self.clients.openWindow(target);
+    })
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(self.registration.pushManager.getSubscription().then(() => {}));
 });
