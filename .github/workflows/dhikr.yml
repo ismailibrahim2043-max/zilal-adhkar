@@ -40,3 +40,4 @@ jobs:
             git commit -m "keepalive" || true
             git push || true
           fi
+# schedule re-registration 1
