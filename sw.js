@@ -90,7 +90,6 @@ function payloadOf(event) {
 self.addEventListener('push', (event) => {
   const data = payloadOf(event);
   const body = textOf(data.message) || textOf(data.body) || '';
-  const raw = (() => { try { return event.data ? event.data.text().slice(0, 600) : ''; } catch (e) { return ''; } })();
   event.waitUntil(
     Promise.all([
       body ? self.registration.showNotification('ظلال — ذكر', {
@@ -105,7 +104,7 @@ self.addEventListener('push', (event) => {
         data: { url: self.registration.scope }
       }) : Promise.resolve(),
       self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-        .then((cs) => cs.forEach((c) => c.postMessage({ type: 'push-raw', raw: raw, body: body })))
+        .then((cs) => cs.forEach((c) => c.postMessage({ type: 'push-test', body: body })))
     ]).catch(() => {})
   );
 });
